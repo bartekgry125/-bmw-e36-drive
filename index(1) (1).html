@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>BMW E36 Drive — Snow Drift</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07101a;font-family:Arial,sans-serif;color:#fff;touch-action:none}
+#game{position:fixed;inset:0}canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none}
+.top{position:absolute;top:14px;left:16px;right:16px;display:flex;justify-content:space-between;align-items:flex-start;text-shadow:0 2px 8px #000}
+.brand{font-weight:900;letter-spacing:2px;font-size:13px}.sub{font-size:10px;opacity:.65;letter-spacing:2px;margin-top:4px}
+.stats{text-align:right;font-variant-numeric:tabular-nums}.speed{font-size:34px;font-weight:800}.unit{font-size:10px;opacity:.7;letter-spacing:2px}
+#drift{position:absolute;top:100px;left:50%;transform:translateX(-50%);font-weight:900;font-size:22px;letter-spacing:3px;color:#bcecff;text-shadow:0 0 18px #3ba9ff;opacity:0;transition:opacity .15s}
+#hint{position:absolute;top:58px;left:16px;font-size:11px;opacity:.72}
+.controls{position:absolute;bottom:18px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:end;pointer-events:auto}
+.cluster{display:flex;gap:10px;align-items:end}.btn{width:62px;height:62px;border:1.5px solid #ffffff80;border-radius:18px;background:#07152266;color:white;display:grid;place-items:center;font-size:23px;font-weight:700;backdrop-filter:blur(8px);box-shadow:0 5px 20px #0005;user-select:none;-webkit-user-select:none}
+.btn.small{width:54px;height:54px;font-size:15px}.btn.active{background:#bcecff55;border-color:#c9f1ff}
+.pedal{height:82px;width:62px;border-radius:15px;font-size:12px;letter-spacing:1px}
+#pause{position:absolute;top:14px;right:130px;pointer-events:auto;width:38px;height:38px;border-radius:50%;border:1px solid #ffffff80;background:#07152277;color:white}
+#overlay{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(#07101acc,#07101aee);z-index:5}
+.panel{text-align:center;padding:26px;max-width:440px;width:90%}.panel h1{font-size:clamp(28px,7vw,48px);letter-spacing:2px;margin:0 0 8px}.panel p{color:#c3d1dc;line-height:1.5;font-size:13px}.start{margin-top:16px;border:0;border-radius:12px;padding:15px 34px;background:#d9f3ff;color:#081522;font-weight:900;font-size:15px;letter-spacing:1px}
+#loading{opacity:.7;font-size:12px;margin-top:12px}
+@media(min-width:800px){.controls{left:30px;right:30px;bottom:25px}.btn{width:68px;height:68px}.pedal{height:90px}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud">
+ <div class="top"><div><div class="brand">E36 // SNOW DRIFT</div><div class="sub">WINTER ROAD EXPERIENCE</div></div><div class="stats"><div class="speed"><span id="speed">0</span></div><div class="unit">KM/H</div></div></div>
+ <div id="hint">WASD / strzałki · SPACJA ręczny · P pauza</div>
+ <div id="drift">DRIFT <span id="score">0</span></div>
+ <button id="pause">Ⅱ</button>
+ <div class="controls">
+  <div class="cluster">
+   <div class="btn" data-control="left">‹</div><div class="btn" data-control="right">›</div>
+  </div>
+  <div class="cluster">
+   <div class="btn small" data-control="hand">P</div>
+   <div class="btn pedal" data-control="brake">HAMULEC</div>
+   <div class="btn pedal" data-control="gas">GAZ</div>
+  </div>
+ </div>
+</div>
+<div id="overlay"><div class="panel"><h1>BMW E36<br>SNOW DRIFT</h1><p>Przejedź przez zimowy las, rozpędź się i zarzucaj tyłem. Kamera płynnie podąża za poślizgiem i obraca się razem z autem.</p><button class="start" id="start">ROZPOCZNIJ JAZDĘ</button><div id="loading">Ładowanie grafiki 3D…</div></div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const mount=document.querySelector('#game');
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x9db8ca); scene.fog=new THREE.Fog(0x9db8ca,55,260);
+const camera=new THREE.PerspectiveCamera(67,innerWidth/innerHeight,.1,500);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;mount.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xdceeff,0x34404b,2.0));
+const sun=new THREE.DirectionalLight(0xfff4df,2.5);sun.position.set(-35,65,20);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-55;sun.shadow.camera.right=55;sun.shadow.camera.top=75;sun.shadow.camera.bottom=-75;scene.add(sun);
+const mat=(c,r=.8,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+const snow=mat(0xe5edf2,.95), roadmat=mat(0x29323a,.98), dark=mat(0x101820,.65), glass= new THREE.MeshPhysicalMaterial({color:0x172b3b,metalness:.25,roughness:.18,transparent:true,opacity:.8}), tire=mat(0x090c10,.95), rim=mat(0x9caab5,.3,.8), red=mat(0x9d1820,.4,.4);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(500,500),snow);ground.rotation.x=-Math.PI/2;ground.position.y=-.12;ground.receiveShadow=true;scene.add(ground);
+const road=new THREE.Mesh(new THREE.PlaneGeometry(13,500),roadmat);road.rotation.x=-Math.PI/2;road.position.set(0,.005,-180);road.receiveShadow=true;scene.add(road);
+const edgeMat=mat(0xf8fbff,.8);
+for(let x of [-6.65,6.65]){let e=new THREE.Mesh(new THREE.BoxGeometry(.22,.08,500),edgeMat);e.position.set(x,.04,-180);scene.add(e)}
+// Dashed road centre
+for(let z=-420;z<80;z+=12){let d=new THREE.Mesh(new THREE.BoxGeometry(.12,.018,5),mat(0xc5d0d7));d.position.set(0,.025,z);scene.add(d)}
+// Tree geometry shared
+const trunkG=new THREE.CylinderGeometry(.13,.22,2.3,5), crownG=new THREE.ConeGeometry(1.25,4.2,6);
+const trunkM=mat(0x4b4038), pineM=[mat(0x243b3a),mat(0x304b48),mat(0x3c5550)];
+let seed=41;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+for(let side of [-1,1]) for(let z=-430;z<90;z+=7+rand()*5){
+ let x=side*(10+rand()*23),h=7+rand()*8;
+ let tree=new THREE.Group();let t=new THREE.Mesh(trunkG,trunkM);t.position.y=1.1;t.castShadow=true;tree.add(t);
+ for(let j=0;j<3;j++){let c=new THREE.Mesh(new THREE.ConeGeometry(1.4+j*.28,3.8,6),pineM[Math.floor(rand()*3)]);c.position.y=3.1+j*1.65;c.scale.setScalar(h/10);c.castShadow=true;tree.add(c)}
+ tree.position.set(x,0,z);scene.add(tree);
+ if(rand()>.35){let drift=new THREE.Mesh(new THREE.SphereGeometry(1.1+rand()*1.1,7,5),snow);drift.scale.set(1,.42,1.4);drift.position.set(side*(8+rand()*2),.2,z+2);scene.add(drift)}
+}
+// BMW-like E36 body
+const car=new THREE.Group();scene.add(car);
+const bodyMat=new THREE.MeshPhysicalMaterial({color:0x172e43,metalness:.72,roughness:.27,clearcoat:1,clearcoatRoughness:.16});
+function box(parent,w,h,d,material,x,y,z){let o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+box(car,2.05,.55,4.45,bodyMat,0,.78,0);
+box(car,1.83,.16,1.0,bodyMat,0,1.08,-1.55);
+let cabin=box(car,1.72,.72,2.05,glass,0,1.35,.15);cabin.scale.set(1,1,.95);
+box(car,1.95,.16,.32,dark,0,.65,-2.25);box(car,1.95,.16,.32,dark,0,.65,2.25);
+box(car,1.98,.12,.18,red,0,.87,2.23);
+for(let x of [-.78,.78]){box(car,.38,.16,.12,mat(0xf2f2e7,.3),x,.87,-2.27);box(car,.38,.12,.1,red,x,.87,2.28)}
+// windows frames, mirrors, grille
+box(car,1.82,.07,.07,dark,0,1.72,.12);box(car,.08,.56,.08,dark,-.88,1.39,.15);box(car,.08,.56,.08,dark,.88,1.39,.15);
+box(car,.72,.28,.05,dark,0,.75,-2.29);
+for(let i=-2;i<=2;i++)box(car,.025,.22,.025,rim,i*.13,.76,-2.32);
+for(let x of [-1,1]){box(car,.22,.12,.22,dark,x*1.08,1.1,-.45);let wheel=new THREE.Group();wheel.position.set(x*1.02,.52,-1.38);car.add(wheel);let tg=new THREE.Mesh(new THREE.CylinderGeometry(.43,.43,.28,20),tire);tg.rotation.z=Math.PI/2;tg.castShadow=true;wheel.add(tg);let rg=new THREE.Mesh(new THREE.CylinderGeometry(.25,.25,.3,12),rim);rg.rotation.z=Math.PI/2;wheel.add(rg);for(let a=0;a<8;a++){let sp=new THREE.Mesh(new THREE.BoxGeometry(.035,.43,.035),rim);sp.position.set(0,0,0);sp.rotation.x=a*Math.PI/4;wheel.add(sp)}}
+const frontWheels=[];for(let x of [-1,1]){let w=new THREE.Group();w.position.set(x*1.02,.52,-1.38);car.add(w);frontWheels.push(w);let t=new THREE.Mesh(new THREE.CylinderGeometry(.43,.43,.28,20),tire);t.rotation.z=Math.PI/2;w.add(t);let r=new THREE.Mesh(new THREE.CylinderGeometry(.25,.25,.3,12),rim);r.rotation.z=Math.PI/2;w.add(r)}
+// headlight cones
+for(let x of [-.68,.68]){let light=new THREE.SpotLight(0xe5f4ff,22,55,.36,.55,1.5);light.position.set(x,.9,-2.2);light.target.position.set(x,0,-18);car.add(light,light.target)}
+// skid marks
+const skidMat=new THREE.MeshBasicMaterial({color:0x111820,transparent:true,opacity:.32,depthWrite:false});const marks=[];
+for(let i=0;i<32;i++){let m=new THREE.Mesh(new THREE.PlaneGeometry(.17,2.4),skidMat);m.rotation.x=-Math.PI/2;m.visible=false;scene.add(m);marks.push(m)}
+let markIndex=0,markTimer=0;
+// snow particles
+const flakes=new THREE.Group();scene.add(flakes);for(let i=0;i<220;i++){let f=new THREE.Mesh(new THREE.SphereGeometry(.035+rand()*.035,5,4),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.75}));f.position.set((rand()-.5)*65,rand()*22-2,-rand()*100);f.userData.v=.5+rand()*1.6;flakes.add(f)}
+let speed=0,steer=0,yaw=0,slip=0,driftScore=0,dist=0,paused=true,started=false;
+const keys={};const touch={left:false,right:false,gas:false,brake:false,hand:false};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='p')togglePause();if([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+document.querySelectorAll('[data-control]').forEach(b=>{let k=b.dataset.control;const down=e=>{e.preventDefault();touch[k]=true;b.classList.add('active')},up=e=>{e.preventDefault();touch[k]=false;b.classList.remove('active')};b.addEventListener('pointerdown',down);['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,up))});
+function togglePause(){if(!started)return;paused=!paused;document.querySelector('#overlay').style.display=paused?'grid':'none'}
+document.querySelector('#pause').onclick=togglePause;
+document.querySelector('#start').onclick=()=>{started=true;paused=false;document.querySelector('#overlay').style.display='none';document.querySelector('#loading').textContent='Miłej jazdy!'};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));let last=performance.now();
+function frame(now){requestAnimationFrame(frame);let dt=Math.min((now-last)/1000,.035);last=now;if(!paused){
+ let gas=keys.w||keys.arrowup||touch.gas,brake=keys.s||keys.arrowdown||touch.brake,left=keys.a||keys.arrowleft||touch.left,right=keys.d||keys.arrowright||touch.right,hand=keys[' ']||touch.hand;
+ let target= (right?1:0)-(left?1:0);steer+= (target-steer)*Math.min(1,dt*5);
+ speed+= (gas?13:0)*dt; speed-= (brake?24:0)*dt;speed-= (gas?0:1.7)*dt; if(hand)speed-=2.2*dt;speed=clamp(speed,0,52);
+ let v=speed/52, turn=steer*(.35+v*.85);if(speed>1)yaw+=turn*dt*(hand?1.8:1);
+ let desiredSlip=clamp(steer*v*(hand?1.05:.45),-.9,.9);slip+=(desiredSlip-slip)*Math.min(1,dt*(hand?2.8:1.6));
+ let drift=Math.abs(slip)>.22&&speed>7;car.rotation.y=yaw-slip*.48;car.position.x=clamp(car.position.x+Math.sin(yaw)*speed*dt*.36,-4.8,4.8);car.position.z=-4;
+ // wheel steering and body roll
+ frontWheels.forEach(w=>{w.rotation.y=steer*.48});
+ car.rotation.z=-steer*.055*v + (drift?-slip*.075:0);
+ dist+=speed*dt/3.6;
+ driftScore=drift?driftScore+Math.round(speed*Math.abs(slip)*dt*2):Math.max(0,driftScore-20*dt);
+ document.querySelector('#speed').textContent=Math.round(speed*3.6);document.querySelector('#score').textContent=Math.round(driftScore);document.querySelector('#drift').style.opacity=drift?1:0;
+ // move world toward player
+ road.position.z+=speed*dt*.55;if(road.position.z>70)road.position.z=-180;
+ scene.children.forEach(o=>{if(o.userData.roadside){o.position.z+=speed*dt*.55;if(o.position.z>18)o.position.z-=500}});
+ // skid marks
+ markTimer+=dt;if(drift&&markTimer>.09){markTimer=0;for(let s of [-1,1]){let m=marks[markIndex++%marks.length];m.position.set(car.position.x+s*.7,.018,car.position.z+1.3);m.rotation.z=-yaw;m.visible=true}}
+ flakes.children.forEach(f=>{f.position.y-=f.userData.v*dt;f.position.z+=speed*dt*.5;if(f.position.y<-.5){f.position.y=18;f.position.x=(rand()-.5)*65;f.position.z=-rand()*100}if(f.position.z>18)f.position.z-=100});
+ // Camera follows and yaws with car; drift adds counter-steer camera swing
+ let camYaw=yaw + slip*.62;let back=9.5+v*1.2;
+ let targetCam=new THREE.Vector3(car.position.x+Math.sin(camYaw)*back,4.2+v*.45,car.position.z+Math.cos(camYaw)*back);
+ camera.position.lerp(targetCam,1-Math.exp(-dt*3.4));
+ let look=new THREE.Vector3(car.position.x-Math.sin(yaw)*2.0,1.05,car.position.z-8-Math.cos(yaw)*2.0);
+ look.x+=slip*2.8;camera.lookAt(look);
+ camera.rotation.z=THREE.MathUtils.damp(camera.rotation.z,-steer*.035-slip*.045,2.4,dt);
+ }renderer.render(scene,camera)}
+requestAnimationFrame(frame);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.7))});
+</script>
+</body></html>
